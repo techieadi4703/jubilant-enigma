@@ -128,4 +128,3 @@ When you're ready to skip the copy-paste:
 3. Add `LINKEDIN_ACCESS_TOKEN` to GitHub secrets
 
 That's the only upgrade this bot needs.
-# jubilant-enigma

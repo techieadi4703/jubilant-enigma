@@ -1,11 +1,14 @@
 import os
 import json
 import random
+import time
 import requests
 
 GEMINI_API_KEY = os.environ["GEMINI_API_KEY"]
-GEMINI_TEXT_URL = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={GEMINI_API_KEY}"
-GEMINI_SEARCH_URL = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={GEMINI_API_KEY}"
+
+# gemini-1.5-flash: 15 RPM, 1M tokens/day — more generous free tier than 2.0-flash
+GEMINI_TEXT_URL   = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={GEMINI_API_KEY}"
+GEMINI_SEARCH_URL = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={GEMINI_API_KEY}"
 
 PERSONA = """
 You are writing LinkedIn posts for Aditya — a Computer Science student, AI builder, and backend-focused developer who turns chaotic ideas into working products.
@@ -50,6 +53,21 @@ POST_STYLES = [
 ]
 
 
+def gemini_post(url: str, payload: dict, retries: int = 4) -> dict:
+    """POST to Gemini API with automatic retry on 429 rate limit."""
+    for attempt in range(retries):
+        resp = requests.post(url, json=payload, timeout=60)
+        if resp.status_code == 429:
+            wait = 30 * (attempt + 1)  # 30s, 60s, 90s, 120s
+            print(f"⏳ Rate limited — waiting {wait}s before retry {attempt + 1}/{retries}...")
+            time.sleep(wait)
+            continue
+        resp.raise_for_status()
+        return resp.json()
+    resp.raise_for_status()
+    return {}
+
+
 def fetch_trending_topics() -> list[str]:
     """Use Gemini with Google Search grounding to find trending tech topics."""
     payload = {
@@ -69,10 +87,8 @@ def fetch_trending_topics() -> list[str]:
     }
 
     try:
-        resp = requests.post(GEMINI_SEARCH_URL, json=payload, timeout=30)
-        resp.raise_for_status()
-        text = resp.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
-
+        data = gemini_post(GEMINI_SEARCH_URL, payload)
+        text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
         start = text.find("[")
         end = text.rfind("]") + 1
         if start != -1 and end > start:
@@ -92,7 +108,10 @@ def fetch_trending_topics() -> list[str]:
 
 
 def generate_post(topic: str, style: dict) -> dict:
-    """Use Gemini Flash to write the LinkedIn post."""
+    """Use Gemini 1.5 Flash to write the LinkedIn post."""
+    # Brief pause between search call and generate call to stay within RPM limits
+    time.sleep(8)
+
     payload = {
         "system_instruction": {"parts": [{"text": PERSONA}]},
         "contents": [{
@@ -123,10 +142,8 @@ Return ONLY valid JSON, no markdown fences, no explanation:
         }
     }
 
-    resp = requests.post(GEMINI_TEXT_URL, json=payload, timeout=30)
-    resp.raise_for_status()
-
-    text = resp.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
+    data = gemini_post(GEMINI_TEXT_URL, payload)
+    text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
 
     # Strip fences just in case
     if text.startswith("```"):
