@@ -1,0 +1,43 @@
+name: LinkedIn Content Bot
+
+on:
+  # Every 3 days at 9:00 AM IST (3:30 UTC)
+  # GitHub doesn't support "every N days" so we pick specific dates
+  schedule:
+    - cron: '30 3 1,4,7,10,13,16,19,22,25,28 * *'
+
+  # Manual trigger — run anytime from Actions tab
+  workflow_dispatch:
+
+jobs:
+  run-bot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install requests
+
+      - name: Run bot
+        env:
+          GEMINI_API_KEY:      ${{ secrets.GEMINI_API_KEY }}
+          GMAIL_USER:          ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD:  ${{ secrets.GMAIL_APP_PASSWORD }}
+        run: python main.py
+
+      - name: Save image as artifact (backup)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: post-image-${{ github.run_number }}
+          path: /tmp/post_image.png
+          if-no-files-found: ignore
+          retention-days: 7
